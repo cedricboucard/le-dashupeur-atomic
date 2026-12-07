@@ -1,3 +1,9 @@
+"""Fonctions de scan et d'export.
+
+Les dépendances lourdes (feedparser, requests, BeautifulSoup, yt-dlp, openai)
+sont importées uniquement quand on les utilise, pour que le serveur MCP atomique
+puisse démarrer avec seulement `mcp`.
+"""
 import hashlib
 import re
 import time
@@ -5,25 +11,19 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-import feedparser
-import requests
-import yt_dlp
-from bs4 import BeautifulSoup
-
 from config import KEYWORDS_WEIGHTS, RSS_FEEDS, SEPARATE_TOPICS, SHOW_NAME, USER_AGENT
 from db import upsert_news
 
 EXPORTS_DIR = Path(__file__).parent / "exports"
 
-
 URL_RE = re.compile(r"https?://\S+")
-# Pied de page ajouté par Reddit : "submitted by /u/pseudo [link] [comments]"
 REDDIT_FOOTER_RE = re.compile(r"submitted by\s+/u/\S+(\s*\[link\])?(\s*\[comments\])?", re.IGNORECASE)
 
 
 def clean_html(raw_html: str) -> str:
     if not raw_html:
         return ""
+    from bs4 import BeautifulSoup  # import paresseux
     text = BeautifulSoup(raw_html, "html.parser").get_text(separator=" ")
     text = REDDIT_FOOTER_RE.sub(" ", text)
     text = URL_RE.sub(" ", text)
@@ -48,14 +48,12 @@ def parse_published(value) -> datetime | None:
 
 
 def entry_published_iso(entry) -> str:
-    """Date de publication d'une entrée de flux, au format ISO (vide si inconnue)."""
     parsed = entry.get("published_parsed") or entry.get("updated_parsed")
     dt = parse_published(parsed) or parse_published(entry.get("published", ""))
     return dt.isoformat() if dt else ""
 
 
 def separate_topic(title: str) -> str | None:
-    """Sujet « à part » de la news (ex. « 🚗 GTA ») d'après son titre, ou None."""
     for topic, patterns in SEPARATE_TOPICS.items():
         if any(re.search(p, title, re.IGNORECASE) for p in patterns):
             return topic
@@ -73,15 +71,13 @@ def score_article(title: str, summary: str) -> tuple[int, list[str]]:
     return score, matched_tags
 
 
-# Google News refuse (erreur 429) les rafales de requêtes : on espace ses recherches
-# et on réessaie une fois après une pause si elle répond quand même 429.
-GOOGLE_NEWS_PAUSE = 2.0  # secondes entre deux recherches Google News
-RETRY_AFTER_429 = 8.0    # secondes d'attente avant le nouvel essai
+GOOGLE_NEWS_PAUSE = 2.0
+RETRY_AFTER_429 = 8.0
 _last_google_request = 0.0
 
 
-def _get_feed(url: str, headers: dict) -> requests.Response:
-    """Télécharge un flux ; espace les requêtes Google News et réessaie une fois en cas de 429."""
+def _get_feed(url: str, headers: dict):
+    import requests  # import paresseux
     global _last_google_request
     is_google = "news.google.com" in url
     for attempt in range(2):
@@ -102,6 +98,7 @@ def _get_feed(url: str, headers: dict) -> requests.Response:
 
 
 def fetch_all_feeds() -> tuple[int, list[str]]:
+    import feedparser  # import paresseux
     added = 0
     errors = []
     headers = {"User-Agent": USER_AGENT}
@@ -137,28 +134,24 @@ def fetch_all_feeds() -> tuple[int, list[str]]:
         except Exception as e:
             errors.append(f"{source_name}: {e}")
 
-    # Nouvelles sorties Steam (pas de flux RSS : recherche de la boutique)
-    # Note : dans cette version atomique, radar et wishlist sont optionnels.
-    # Si tu veux le scan complet, copie radar.py et wishlist.py depuis le projet original.
+    # Modules optionnels (radar / wishlist)
     try:
         from radar import scan_steam_releases
         added += scan_steam_releases()
     except Exception:
-        pass  # module optionnel
+        pass
 
     try:
         from wishlist import scan_wishlist
         added += scan_wishlist()
     except Exception:
-        pass  # module optionnel
+        pass
 
     return added, errors
 
 
 def ask_ai(prompt: str, ai_cfg: dict, temperature: float = 0.5) -> str:
-    """Envoie une consigne à OpenAI ou à Ollama (si base_url est renseignée)."""
-    from openai import OpenAI
-
+    from openai import OpenAI  # import paresseux
     client_kwargs = {"api_key": ai_cfg.get("api_key") or "ollama"}
     if ai_cfg.get("base_url"):
         client_kwargs["base_url"] = ai_cfg["base_url"]
@@ -173,10 +166,8 @@ def ask_ai(prompt: str, ai_cfg: dict, temperature: float = 0.5) -> str:
 
 
 def summarize_with_ai(title: str, summary: str, api_key: str, base_url: str = "", model: str = "gpt-4o-mini") -> str:
-    """Résume et traduit en français via OpenAI ou Ollama (si base_url renseignée)."""
     if not api_key and not base_url:
         return summary
-
     prompt = (
         "Tu es chroniqueur pour une chaîne YouTube d'actualité jeu vidéo (style Dashup). "
         "Traduis et résume cette news en français en 3 points courts et percutants pour un script vidéo.\n\n"
@@ -186,7 +177,7 @@ def summarize_with_ai(title: str, summary: str, api_key: str, base_url: str = ""
 
 
 def download_trailer(query: str, output_dir: Path) -> str:
-    """Télécharge le 1er trailer YouTube correspondant via yt-dlp."""
+    import yt_dlp  # import paresseux
     output_dir.mkdir(parents=True, exist_ok=True)
     ydl_opts = {
         "format": "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
