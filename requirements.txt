@@ -1,0 +1,8 @@
+# Serveur MCP atomique du Dashupeur
+# Dépendances minimales pour les outils de composition.
+# Pour le scan complet, installe aussi les dépendances du projet original.
+
+mcp>=1.0.0
+# Les modules db.py / engine.py / xposts.py importent éventuellement :
+# feedparser, requests, beautifulsoup4, openai, yt-dlp
+# Installe-les seulement si tu veux scanner ou générer des packs avec trailers.
