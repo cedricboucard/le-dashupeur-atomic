@@ -3,11 +3,21 @@ import sqlite3
 from pathlib import Path
 
 # DASHUPEUR_DB permet de pointer vers une autre base (tests, copie de sauvegarde…)
+# Par défaut : dashupeur.db à côté de ce fichier.
 DB_PATH = Path(os.environ.get("DASHUPEUR_DB") or Path(__file__).parent / "dashupeur.db")
 
 
 def get_conn():
-    conn = sqlite3.connect(DB_PATH)
+    # S'assure que le dossier parent existe (utile si DASHUPEUR_DB pointe ailleurs)
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        conn = sqlite3.connect(DB_PATH)
+    except sqlite3.OperationalError as e:
+        raise sqlite3.OperationalError(
+            f"Impossible d'ouvrir la base {DB_PATH} : {e}\n"
+            "Astuce : exporte DASHUPEUR_DB=/chemin/vers/le_dashupeur/dashupeur.db "
+            "pour partager la base du projet original."
+        ) from e
     conn.row_factory = sqlite3.Row
     return conn
 
